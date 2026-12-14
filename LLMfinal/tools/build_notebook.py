@@ -6,12 +6,10 @@ core = open("src/soolxray_core.py", encoding="utf-8").read()
 blocks = dict((m.group(1), m.group(2).strip()) for m in re.finditer(r"# %% \[(\w+)\]\n(.*?)(?=\n# %% \[|\Z)", core, re.S))
 
 
-import gzip as _gz, base64 as _b64, hashlib as _hl, textwrap as _tw
-def _embed_args():
-    """data 폴더의 KOSIS CSV를 노트북에 넣을 문자열로 (빌드할 때마다 원본에서 새로 만듦)"""
-    raw = open("data/kosis_cpi_purpose_national_1990-2024.csv", "rb").read()
-    enc = _b64.b64encode(_gz.compress(raw, 9, mtime=0)).decode()
-    return {"sha": _hl.sha256(raw).hexdigest()[:16], "embed": "\n".join(_tw.wrap(enc, 100))}
+import hashlib as _hl
+def _sha():
+    """data 폴더 원본 CSV의 지문(앞 16자리) — 노트북이 받은 파일과 대조"""
+    return _hl.sha256(open("data/kosis_cpi_purpose_national_1990-2024.csv", "rb").read()).hexdigest()[:16]
 
 C, M = nbf.v4.new_code_cell, nbf.v4.new_markdown_cell
 def colab(src):           # 이 환경(모델 다운로드 불가)에서는 건너뛰고 Colab에서만 실행하는 셀
@@ -35,32 +33,15 @@ M("""# 🍶 XOOL-RAY — 술값 엑스레이
 colab("""# 0. 설치 (무료 오픈소스만)
 !pip install -q -U accelerate sentence-transformers koreanize-matplotlib gradio
 !pip install -q "transformers>=4.49" """),
-C("""# 1. 데이터 불러오기 — 업로드 필요 없음. 순서: data 폴더(clone) → GitHub(주소를 넣은 경우) → 노트북에 내장된 원본
-import os, gzip, base64, hashlib, urllib.request
-KOSIS_CSV = "data/kosis_cpi_purpose_national_1990-2024.csv"     # KOSIS DT_1J22001 원본
-GITHUB_RAW = ""      # 선택: "https://raw.githubusercontent.com/<아이디>/<저장소>/main/LLMfinal"
-KOSIS_SHA256 = "%(sha)s"                                # 원본 파일 지문(앞 16자리)
-
-def get_data():
-    if os.path.exists(KOSIS_CSV):
-        return "data 폴더"
+C("""# 1. 데이터 불러오기 — 저장소를 clone했으면 data 폴더 사용, 아니면 GitHub에서 자동으로 받음 (업로드 필요 없음)
+import os, hashlib, urllib.request
+KOSIS_CSV = "data/kosis_cpi_purpose_national_1990-2024.csv"      # KOSIS DT_1J22001 원본
+GITHUB_RAW = "https://raw.githubusercontent.com/young3793/LLMfinal/main/LLMfinal"
+if not os.path.exists(KOSIS_CSV):
     os.makedirs("data", exist_ok=True)
-    if GITHUB_RAW:
-        try:
-            urllib.request.urlretrieve(f"{GITHUB_RAW}/{KOSIS_CSV}", KOSIS_CSV)
-            return "GitHub"
-        except Exception as e:
-            print("GitHub에서 못 받음 → 내장 데이터 사용:", e)
-    with open(KOSIS_CSV, "wb") as f:                             # data 폴더의 CSV와 같은 내용(gzip+base64)
-        f.write(gzip.decompress(base64.b64decode("".join(KOSIS_EMBED.split()))))
-    return "노트북 내장 데이터"
-
-KOSIS_EMBED = \"\"\"
-%(embed)s
-\"\"\"
-how = get_data()
-same = hashlib.sha256(open(KOSIS_CSV, "rb").read()).hexdigest()[:16] == KOSIS_SHA256
-print(f"데이터 파일: {os.path.exists(KOSIS_CSV)} ({how}) / 원본과 같은 파일: {same}")""" % _embed_args()),
+    urllib.request.urlretrieve(f"{GITHUB_RAW}/{KOSIS_CSV}", KOSIS_CSV)
+same = hashlib.sha256(open(KOSIS_CSV, "rb").read()).hexdigest()[:16] == "%s"   # 원본 파일 지문
+print("데이터 파일:", os.path.exists(KOSIS_CSV), "/ 원본과 같은 파일:", same)""" % _sha()),
 M("## ① 근거 카드 — RAG 지식베이스 (공식 자료·보도만, 출처·날짜 포함)"), C(blocks["facts"]),
 M("## ② 술값 해부 계산기 — 숫자는 LLM이 아니라 이 함수가 계산"), C(blocks["tax"]),
 M("## ②-2 가격 변화 해부 — \"지난번이랑 왜 달라?\" (세율·출고가 연표)"), C(blocks["change"]),
