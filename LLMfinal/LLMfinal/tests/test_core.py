@@ -1,0 +1,120 @@
+"""1차 검증: 계산 결과를 공식 발표·보도 수치와 대조 (LLM 없이 실행 가능)"""
+import os, sys, json
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src")); os.chdir(ROOT)   # 저장소 루트 기준 경로
+from soolxray_core import *
+
+ok = lambda name, got, want, tol: print(f"[{'PASS' if abs(got-want)<=tol else 'FAIL'}] {name}: 계산 {got:.2f} / 기준 {want} (허용 ±{tol})") or abs(got-want)<=tol
+R = []
+
+# --- 소주: 국세청 발표 (F03) ---
+f0 = soju_factory(586, 0.0)
+R.append(ok("참이슬 세금(기준판매비율 전)", f0["주세"]+f0["교육세"]+f0["출고부가세"], 661, 1.5))
+R.append(ok("참이슬 출고가(기준판매비율 전)", f0["출고가"], 1247, 1.5))
+f22 = soju_factory(586, 0.22)
+R.append(ok("과세표준(22%)", f22["과세표준"], 457, 0.5))
+R.append(ok("참이슬 출고가(22%)", f22["출고가"], 1115, 1.0))
+R.append(ok("인하액", f0["출고가"]-f22["출고가"], 132, 1.0))
+R.append(ok("인하율 %", (1-f22["출고가"]/f0["출고가"])*100, 10.6, 0.05))
+# --- 소주: 택스워치 예시 (F06) 반출 546.3원 ---
+t = soju_factory(546.3, 0.0)
+R.append(ok("택스워치 주세", t["주세"], 393.3, 0.1))
+R.append(ok("택스워치 교육세", t["교육세"], 118, 0.1))
+R.append(ok("택스워치 부가세", t["출고부가세"], 105.8, 0.1))
+R.append(ok("택스워치 출고가", t["출고가"], 1163.4, 0.1))
+# --- 맥주: 택스워치 예시 (F06) 500ml ---
+b = beer_tax(500)
+R.append(ok("맥주 500ml 주세", b["주세"], 442.85, 0.01))
+R.append(ok("맥주 500ml 교육세", b["교육세"], 132.85, 0.01))
+# --- 생맥주 경감 종료 시 증가분: 세계일보 (F10) 88.6원 ---
+R.append(ok("생맥주 500ml 주세 증가분", beer_tax(500)["주세"]-beer_tax(500, True)["주세"], 88.6, 0.05))
+# --- 메뉴가 분해 합계가 메뉴가와 같아야 함 ---
+a = anatomize("소주", menu_price=5000, year="2024")
+R.append(ok("분해 합계 = 메뉴가", sum(a["메뉴판"]["구성"].values()), 5000, 1e-6))
+
+# --- KOSIS 데이터: KOSIS 원본 계산값과 대조 ---
+df = load_kosis(KOSIS_CSV)
+print("항목:", list(df.columns))
+assert "막걸리" not in df.columns
+c = cpi_compare(df, ["소주", "맥주"], 2021, 2024)
+print(json.dumps(c, ensure_ascii=False))
+c20 = cpi_compare(df, ["소주", "맥주"], 2020, 2024)
+R.append(ok("2020→2024 전체 (+14.18%)", c20["기준_전체물가"]["상승률%"], 14.18, 0.01))
+R.append(ok("2020→2024 소주 (+8.52%)", c20["항목별"][0]["상승률%"], 8.52, 0.01))
+R.append(ok("2020→2024 맥주 (+12.42%)", c20["항목별"][1]["상승률%"], 12.42, 0.01))
+R.append(ok("소주 %p (-5.66)", c20["항목별"][0]["전체대비%p"], -5.66, 0.01))
+R.append(ok("맥주 %p (-1.76)", c20["항목별"][1]["전체대비%p"], -1.76, 0.01))
+for it, want in [("2021 총지수 YoY", 2.5), ("2022 총지수 YoY", 5.1), ("2023 총지수 YoY", 3.6), ("2024 총지수 YoY", 2.3)]:
+    R.append(ok(it, cpi_yoy(df, "전체", int(it[:4]))["상승률%"], want, 0.05))
+for it, want in [("소주", [0.6, 7.6, 2.6, -2.3]), ("맥주", [0.2, 5.5, 2.4, 3.9])]:
+    for y, w in zip(range(2021, 2025), want):
+        R.append(ok(f"{y} {it} YoY", cpi_yoy(df, it, y)["상승률%"], w, 0.05))
+print(json.dumps(cpi_change(df, "주류", 2020, 2024), ensure_ascii=False))
+print(cpi_plot(df, ["주류", "소주", "맥주"], 2015, 2024, path="results/cpi_plot.png"))
+
+# --- RAG ---
+ret = FactRetriever(FACTS)
+for q, want in [("기준판매비율이 뭐야", {"F01", "F02"}), ("맥주 세금은 어떻게 매겨?", {"F05", "F06", "F08", "F09", "F10"}),
+                ("생맥주 세금 오르나요", {"F10"}), ("참이슬 출고가 구성", {"F03", "F04"})]:
+    top = [f["id"] for f in ret.search(q, 3)]
+    hit = bool(set(top) & want)
+    print(f"[{'PASS' if hit else 'FAIL'}] RAG '{q}' → {top}"); R.append(hit)
+
+# --- 숫자 검증기 ---
+res = json.dumps(cpi_change(df, "소주", 2020, 2024), ensure_ascii=False)
+good, _ = verify_numbers("소주 지수는 2020년 100.0에서 2024년 108.52로 8.52% 올랐습니다 (F12).", res)
+bad, bl = verify_numbers("소주는 23.7% 올랐습니다.", res)
+print("검증기:", good, bad, bl); R.append(good and not bad)
+
+# --- 규칙 라우터 ---
+for q, tool in [("2020년부터 2024년까지 소주 물가 얼마나 올랐어?", "cpi_change"),
+                ("2021~2024년 소주랑 맥주가 전체 물가보다 덜 올랐어?", "cpi_compare"),
+                ("2022년 맥주 물가 전년 대비?", "cpi_yoy"),
+                ("식당 소주 6,000원이면 세금 얼마야", "anatomize"),
+                ("주류 2010~2024 그래프 그려줘", "cpi_plot"),
+                ("교육세는 왜 붙어?", "search_facts")]:
+    got = rule_router(q)["tool"]; print(f"[{'PASS' if got==tool else 'FAIL'}] 라우터 '{q}' → {got}"); R.append(got == tool)
+
+# --- 메뉴 JSON 파싱 (VLM 출력 형식 테스트용 문자열) ---
+vlm_like = '```json\n[{"name":"참이슬","type":"소주","volume_ml":null,"draft":false,"price":"5,000원"},{"name":"카스 생맥주 500cc","type":"맥주","volume_ml":"500","draft":null,"price":4500},{"name":"콜라","type":"기타","price":2000}]\n```'
+items = parse_menu(vlm_like); print(items)
+R.append(items[0]["price"] == 5000 and items[1]["draft"] and items[1]["volume_ml"] == 500)
+print(json.dumps(anatomize_menu(items), ensure_ascii=False, default=str)[:600])
+
+# --- 에이전트 (LLM 없이: 규칙 라우터 + 템플릿 답변) ---
+ag = SoolAgent(df, ret, llm=None)
+for q in ["2021~2024년 소주랑 맥주가 전체 물가보다 덜 올랐어?", "식당에서 소주 6000원이면 세금이 얼마야?"]:
+    print(ag.ask(q)["답변"])
+# 가짜 LLM: 틀린 숫자를 말하면 검증기가 막는지
+fake = lambda p: '{"tool": "cpi_change", "args": {"item": "소주", "start_year": 2020, "end_year": 2024}}' if "도구" in p[:20] else "소주는 50% 올랐습니다."
+out = SoolAgent(df, ret, llm=fake).ask("2020~2024 소주 얼마나 올랐어")
+print(out["선택방식"], out["숫자검증통과"], out["답변"]); R.append(out["선택방식"] == "LLM" and not out["숫자검증통과"])
+
+print(f"\n총 {len(R)}개 중 {sum(R)}개 통과")
+
+# --- 해부 설명 + 그래프 ---
+a = anatomize_menu(items)[0]
+print(explain_anatomy(a)[0])
+good_llm = lambda p: "참이슬 5,000원 중 주세 324원, 교육세 97원, 부가세 455원이 세금이고 제조사 몫은 586원입니다 (F03)."
+bad_llm = lambda p: "참이슬 5,000원 중 세금은 2,500원입니다."
+t1, v1 = explain_anatomy(a, good_llm); t2, v2 = explain_anatomy(a, bad_llm)
+print(v1, t1); print(v2, t2); assert v1 and not v2
+print(plot_breakdown(a, "results/breakdown_example.png"))
+print("해부 설명/검증 PASS")
+
+# --- 가격 변화 해부 ---
+pc = price_change("소주", 6000, 7000, "2023-06", "2026-11")
+print(json.dumps(pc, ensure_ascii=False, default=str)[:900])
+R.append(ok("1,166원 역산 출고가 재현", soju_factory(pc["이전"]["공장단계"]["반출가격"], 0)["출고가"], 1166, 0.01))
+R.append(ok("구성 합계 = 가격 차이", sum(pc["구성"].values()), 1000, 1e-6))
+R.append(ok("소주 세금제도 변화(2023.6→2026.11)", pc["구성"]["세금 제도 변화(주세+교육세)"], -91.24, 0.01))
+R.append(len(pc["사이에있었던일"]) == 3)
+pb = price_change("맥주", 5000, 5000, "2026-06", "2027-03", volume_ml=500, draft=True)
+R.append(ok("생맥주 경감 종료 주세+교육세 증가 (보도: 88.6 / 약 115)", pb["구성"]["세금 제도 변화(주세+교육세)"], 115.1, 0.05))
+pb2 = price_change("맥주", 4000, 4500, "2022-02", "2023-05")
+R.append(ok("맥주 834.4→885.7 500ml 주세 증가", pb2["이후" if False else "현재"]["공장단계"]["주세"] - pb2["이전"]["공장단계"]["주세"], 25.65, 0.01))
+print(price_change("소주", 5000, 6000, None)["오류"], "/", price_change("소주", 4000, 5000, "2020")["오류"])
+rr = rule_router("2023년 6월엔 소주 6,000원이었는데 지금 7,000원이야 왜?"); print(rr); R.append(rr["tool"] == "price_change" and rr["args"]["old_date"] == "2023-6")
+ag2 = SoolAgent(df, ret)
+print(ag2.ask("2023년 6월엔 소주 6,000원이었는데 지금 7,000원이야 왜?")["답변"])
+print(f"\n최종 {len(R)}개 중 {sum(R)}개 통과")
