@@ -26,7 +26,7 @@ LLMfinal/
 │   ├── export_facts.py            # 근거 카드·연표를 data/로 내보냄
 │   └── run_all_checks.sh          # 모든 검증 한 번에 실행
 ├── results/                       # 검증 로그와 예시 그래프
-├── slides/XOOL-RAY_발표.pptx, .pdf # 발표자료
+├── slides/XOOL-RAY.pptx, .pdf     # 발표자료
 └── requirements.txt
 ```
 
