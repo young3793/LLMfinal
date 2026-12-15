@@ -1,4 +1,0 @@
-항목 19개 × 420개월 = 7980개 값 비교, 불일치 0개
-기간: 1990-01 ~ 2024-12
-sha256 e1085ceb39656d68 data/kosis_cpi_purpose_national_1990-2024.csv
-sha256 bad0ab6e45de9d19 data/raw/kosis_DT_1J22001_original_download.xlsx
