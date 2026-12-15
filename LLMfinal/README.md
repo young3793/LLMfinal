@@ -18,7 +18,7 @@ LLMfinal/
 │   ├── fact_cards.json / fact_cards.csv            # RAG 근거 카드 16장 (출처 URL·날짜 포함)
 │   └── tax_rules_timeline.json                     # 세율·기준판매비율·출고가 연표
 ├── tests/
-│   ├── test_core.py               # 1차 검증: 공식 발표 수치와 대조 (51개)
+│   ├── test_core.py               # 1차 검증: 공식 발표 수치와 대조 (53개)
 │   ├── verify_independent.py      # 2차 검증: csv·Decimal만으로 독립 재계산 (19개)
 │   └── verify_data_source.py      # 데이터 검증: CSV ↔ KOSIS 원본 엑셀 전 값 대조
 ├── tools/
@@ -57,7 +57,7 @@ bash tools/run_all_checks.sh
 
 ```
 항목 19개 × 420개월 = 7980개 값 비교, 불일치 0개
-최종 51개 중 51개 통과
+최종 53개 중 53개 통과
 불일치: 없음 (19개 항목)
 ```
 
@@ -127,7 +127,7 @@ bash tools/run_all_checks.sh
 | 검증 | 결과 | 파일 |
 |---|---|---|
 | CSV ↔ KOSIS 원본 엑셀 | 7,980개 값 불일치 0 | `results/verify_data_source_log.txt` |
-| 공식 발표 수치 대조 (국세청 출고가 1,247원·1,115원, 맥주 500ml 주세 442.85원 등) | 51/51 통과 | `results/test_log.txt` |
+| 공식 발표 수치 대조 (국세청 출고가 1,247원·1,115원, 맥주 500ml 주세 442.85원 등) | 53/53 통과 | `results/test_log.txt` |
 | 표준 라이브러리만으로 독립 재계산 | 19/19 일치 | `results/verify_independent_log.txt` |
 | 노트북 자체 검증 셀 | 11/11 통과 | `XOOL-RAY.ipynb` |
 
