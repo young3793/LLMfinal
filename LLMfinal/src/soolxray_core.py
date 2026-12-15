@@ -126,7 +126,10 @@ def split_menu_price(menu_price, liquor, edu, maker=None):
     else:
         parts["제조사+유통+가게 몫(공식 분리 자료 없음)"] = rest
     tax_sum = liquor + edu + vat_total
-    return {"메뉴가": menu_price, "구성": parts, "세금합계": tax_sum,
+    big = max(parts, key=lambda k: parts[k])
+    summary = (f"메뉴판 가격 {menu_price:,}원 중 세금(주세·교육세·부가세)은 {tax_sum:,.0f}원({tax_sum / menu_price * 100:.1f}%)이고, "
+               f"가장 큰 몫은 {big} {parts[big]:,.0f}원이다. 공장 출고가는 메뉴판 가격이 아니다.")
+    return {"요약": summary, "메뉴가": menu_price, "구성": parts, "세금합계": tax_sum,
             "세금비중%": tax_sum / menu_price * 100, "경고": rest < 0}
 
 
@@ -251,9 +254,16 @@ def price_change(kind, old_price, new_price, old_date, new_date=None, volume_ml=
         parts["유통·가게 쪽 변화"] = diff - tax_policy - vat - maker
     else:
         parts["제조사·유통·가게 쪽 변화(분리 자료 없음)"] = diff - tax_policy - vat
-    return {"종류": kind, "이전": {"날짜": a, "가격": old_price, "공장단계": s0},
-            "현재": {"날짜": b, "가격": new_price, "공장단계": s1}, "가격차이": diff,
-            "구성": parts, "사이에있었던일": sorted(events),
+    tax_total = tax_policy + vat                                   # 세금 합계 변화 = 제도 변화 + 부가세
+    big = max(parts, key=lambda k: parts[k])
+    summary = (f"{a[:7]} {old_price:,}원 → {b[:7]} {new_price:,}원, {diff:+,}원. "
+               f"세금 제도 변화는 {tax_policy:+,.0f}원, 가격이 오른 만큼 늘어난 부가세는 {vat:+,.0f}원으로 "
+               + (f"세금 합계 변화는 {round(tax_total):+,}원" if round(tax_total) else "세금 합계 변화는 0원")
+               + ("(거의 그대로)" if abs(tax_total) < 50 else "") + "이다. "
+               f"차이에서 가장 큰 몫은 {big} {parts[big]:+,.0f}원이다.")
+    return {"요약": summary, "종류": kind, "이전": {"날짜": a[:7], "가격": old_price, "공장단계": s0},
+            "현재": {"날짜": b[:7], "가격": new_price, "공장단계": s1}, "가격차이": diff,
+            "구성": parts, "사이에있었던일": [(d[:7], e, src) for d, e, src in sorted(events)],
             "가정": sorted(set(s0["가정"] + s1["가정"])),
             "근거": sorted(set(s0["근거"] + s1["근거"] + [x for e in events for x in e[2]] + ["F07", "F14"]))}
 
@@ -424,7 +434,11 @@ ROUTER_PROMPT = TOOL_SPEC + """
 질문: """
 
 EXPLAIN_PROMPT = """당신은 술값을 설명하는 도우미입니다. 아래 [계산 결과]와 [근거]에 있는 숫자만 사용하세요.
-새로운 숫자를 만들거나 추측하지 마세요. 3~4문장으로, 근거 카드 id를 (F03)처럼 괄호로 표시하세요.
+규칙:
+1. [계산 결과]에 '요약'이 있으면 첫 문장은 그 요약을 그대로 옮기세요. 요약과 반대되는 해석을 하지 마세요.
+2. 새로운 숫자·날짜를 만들거나 추측하지 마세요. 날짜는 계산 결과에 적힌 연월까지만 쓰세요.
+3. 공장 출고가는 메뉴판 가격이 아닙니다. 둘을 섞지 마세요.
+4. 3~4문장으로, 근거 카드 id를 (F03)처럼 괄호로 표시하세요.
 {lang_rule}
 [질문] {question}
 [계산 결과] {result}
@@ -546,14 +560,13 @@ def template_answer(plan, r):
         if not m:
             return json.dumps(r["공장단계"], ensure_ascii=False)
         parts = ", ".join(f"{k} {v:,.0f}원" for k, v in m["구성"].items())
-        return f"{r['종류']} {m['메뉴가']:,}원 = {parts}. 세금은 {m['세금합계']:,.0f}원({m['세금비중%']:.1f}%)입니다."
+        return f"{m['요약']} 구성: {r['종류']} {m['메뉴가']:,}원 = {parts}."
     if t == "price_change":
         if "오류" in r:
             return r["오류"]
         ev = " / ".join(f"{d[:7]} {e}" for d, e, _ in r["사이에있었던일"]) or "기록된 세금·출고가 변화 없음"
         parts = ", ".join(f"{k} {v:+,.0f}원" for k, v in r["구성"].items())
-        return (f"{r['종류']} {r['이전']['가격']:,}원({r['이전']['날짜'][:7]}) → {r['현재']['가격']:,}원({r['현재']['날짜'][:7]}), "
-                f"{r['가격차이']:+,}원. 그 사이: {ev}. 차이 구성: {parts}.")
+        return f"{r['요약']} 그 사이: {ev}. 차이 구성: {parts}."
     if t == "cpi_plot":
         return f"{r['기간'][0]}~{r['기간'][1]}년 {', '.join(r['항목'])} 그래프를 {r['그래프']}에 그렸습니다."
     return " ".join(f"({f['id']}) {f['text']}" for f in r)
