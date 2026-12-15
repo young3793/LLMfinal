@@ -117,4 +117,9 @@ print(price_change("소주", 5000, 6000, None)["오류"], "/", price_change("소
 rr = rule_router("2023년 6월엔 소주 6,000원이었는데 지금 7,000원이야 왜?"); print(rr); R.append(rr["tool"] == "price_change" and rr["args"]["old_date"] == "2023-6")
 ag2 = SoolAgent(df, ret)
 print(ag2.ask("2023년 6월엔 소주 6,000원이었는데 지금 7,000원이야 왜?")["답변"])
+# --- 요약 줄: AI가 결론을 뒤집지 않도록 계산 결과에 넣는 문장 ---
+sm = price_change("소주", 6000, 7000, "2023-06", "2026-11")["요약"]; print(sm)
+R.append("(거의 그대로)" in sm and "유통·가게 쪽 변화 +962원" in sm and "2023-06" in sm and "-15" not in sm)
+sa = anatomize("소주", menu_price=7000)["메뉴판"]["요약"]; print(sa)
+R.append("1,058원(15.1%)" in sa and "유통·가게 몫 5,356원" in sa)
 print(f"\n최종 {len(R)}개 중 {sum(R)}개 통과")
